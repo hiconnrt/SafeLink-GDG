@@ -1,0 +1,6 @@
+{
+  "name": "Guardian Alert",
+  "description": "Personal safety emergency dispatch prototype with live camera background, continuous GPS tracking, local video recording, face detection, and AI dispatch report generation.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

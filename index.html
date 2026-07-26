@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Guardian Alert — Personal Safety Emergency Dispatch</title>
+  
+  <!-- Tailwind CSS via CDN for styling utility classes -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <style>
+    /* Custom Styling & Utilities */
+    body {
+      background-color: #080c14;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      touch-action: manipulation;
+    }
+
+    /* Pulsing effect for the 911 Emergency Button */
+    @keyframes pulse-red-glow {
+      0% {
+        box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7);
+        transform: scale(1);
+      }
+      50% {
+        box-shadow: 0 0 0 14px rgba(220, 38, 38, 0);
+        transform: scale(1.02);
+      }
+      100% {
+        box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+        transform: scale(1);
+      }
+    }
+
+    .pulse-emergency {
+      animation: pulse-red-glow 1.8s infinite ease-in-out;
+    }
+
+    /* Video feed background positioning */
+    .camera-container {
+      position: relative;
+      width: 100%;
+      height: 280px;
+      background-color: #000000;
+      overflow: hidden;
+      border-radius: 12px;
+    }
+
+    @media (min-height: 700px) {
+      .camera-container {
+        height: 320px;
+      }
+    }
+
+    .camera-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* Face detection canvas overlay directly over camera feed */
+    .face-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Custom scrollbar for recordings and reports */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-3 sm:p-4 max-w-md mx-auto relative overflow-x-hidden">
+
+  <!-- ==================== MAIN CONTAINER ==================== -->
+  <div class="w-full flex-grow flex flex-col space-y-3 pb-16">
+
+    <!-- TOP NAVIGATION TABS (User App vs Precinct View) -->
+    <div class="flex items-center justify-between bg-slate-900/90 p-1.5 rounded-xl border border-slate-800 text-xs font-semibold">
+      <button id="tabUserApp" onclick="switchView('user')" class="flex-1 py-2 text-center rounded-lg bg-red-600 text-white transition-all shadow-md">
+        🛡️ Emergency App
+      </button>
+      <button id="tabPrecinct" onclick="switchView('precinct')" class="flex-1 py-2 text-center rounded-lg text-slate-400 hover:text-white transition-all">
+        📡 Precinct Command View
+      </button>
+    </div>
+
+    <!-- ==================== VIEW 1: USER EMERGENCY APP ==================== -->
+    <div id="viewUserApp" class="flex flex-col space-y-3">
+      
+      <!-- HEADER BAR (User Name & Live GPS Tracker) -->
+      <header class="bg-slate-900/95 border border-slate-800 rounded-xl p-3 shadow-lg flex flex-col space-y-2">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center space-x-2">
+            <span class="text-xl">👤</span>
+            <span id="displayName" class="font-bold text-base text-slate-100">User</span>
+            <button onclick="openEditNameModal()" class="text-slate-400 hover:text-white p-1" title="Edit Name">
+              ✏️
+            </button>
+          </div>
+          <div id="recordingBadge" class="flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-red-950/80 text-red-400 border border-red-800/60 animate-pulse">
+            <span class="w-2 h-2 rounded-full bg-red-500"></span>
+            <span>REC ACTIVE</span>
+          </div>
+        </div>
+
+        <!-- GPS STATUS & CONTINUOUS LOCATION READOUT -->
+        <div class="flex items-center justify-between bg-slate-950/80 p-2 rounded-lg border border-slate-800/80 text-xs">
+          <div class="flex items-center space-x-2">
+            <span id="gpsDot" class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping"></span>
+            <span id="gpsStatus" class="font-medium text-amber-400">Location: Locating GPS...</span>
+          </div>
+          <div id="gpsCoords" class="text-slate-400 font-mono text-[11px] text-right">
+            Lat: -- | Lng: --
+          </div>
+        </div>
+      </header>
+
+      <!-- LIVE CAMERA FEED & FACE DETECTION OVERLAY -->
+      <div class="camera-container border border-slate-800 shadow-xl">
+        <!-- Live Video Element -->
+        <video id="cameraFeed" class="camera-video" autoplay playsinline muted></video>
+        
+        <!-- Bounding Boxes Overlay Canvas -->
+        <canvas id="faceCanvas" class="face-overlay"></canvas>
+
+        <!-- Camera Switch Button (Top Right) -->
+        <button onclick="switchCamera()" class="absolute top-2.5 right-2.5 bg-slate-900/80 hover:bg-slate-800 text-white border border-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center space-x-1 backdrop-blur-md shadow-md active:scale-95 transition">
+          <span>📷 Switch Camera</span>
+        </button>
+
+        <!-- Face Detection Status Note (Bottom Left) -->
+        <div id="faceStatusNote" class="absolute bottom-2.5 left-2.5 bg-slate-950/80 text-slate-300 border border-slate-800 px-2.5 py-1 rounded-md text-[10px] font-mono backdrop-blur-sm">
+          Searching for faces...
+        </div>
+      </div>
+
+      <!-- CAMERA LIMITATION NOTICE (Code documentation in UI) -->
+      <!-- 
+        IMPORTANT CAMERA STREAM LIMITATION:
+        Most mobile browsers (iOS Safari, Android Chrome) only allow ONE active camera stream 
+        at a time per webpage context due to hardware pipeline constraints. Therefore, Guardian Alert 
+        records one active camera feed with a dedicated Front/Back toggle button rather than dual-stream.
+      -->
+
+      <!-- EMERGENCY DESCRIPTION INPUT FIELD -->
+      <div class="flex flex-col space-y-1">
+        <label for="situationInput" class="text-xs font-semibold text-slate-300 flex items-center justify-between">
+          <span>Emergency Description</span>
+          <span class="text-[10px] text-slate-500 font-normal">Optional details</span>
+        </label>
+        <textarea id="situationInput" rows="2" placeholder="Describe what's happening (e.g. Suspicious vehicle, injury, fire hazard)" class="w-full bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-red-500 transition shadow-inner resize-none"></textarea>
+      </div>
+
+      <!-- THREE COLOR-CODED DISPATCH BUTTONS -->
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <!-- POLICE BUTTON (Blue) -->
+        <button onclick="triggerDispatch('Police')" class="bg-blue-700 hover:bg-blue-600 active:bg-blue-800 text-white font-bold py-3 px-2 rounded-xl border border-blue-500/50 shadow-lg flex flex-col items-center justify-center space-y-1 text-xs active:scale-95 transition">
+          <span class="text-xl">👮‍♂️</span>
+          <span>POLICE</span>
+        </button>
+
+        <!-- AMBULANCE BUTTON (White background with Red Emergency Theme) -->
+        <button onclick="triggerDispatch('Ambulance')" class="bg-slate-100 hover:bg-white active:bg-slate-200 text-red-700 font-bold py-3 px-2 rounded-xl border-2 border-red-600 shadow-lg flex flex-col items-center justify-center space-y-1 text-xs active:scale-95 transition">
+          <span class="text-xl">🚑</span>
+          <span>AMBULANCE</span>
+        </button>
+
+        <!-- FIRE BUTTON (Red) -->
+        <button onclick="triggerDispatch('Fire')" class="bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-bold py-3 px-2 rounded-xl border border-red-500/50 shadow-lg flex flex-col items-center justify-center space-y-1 text-xs active:scale-95 transition">
+          <span class="text-xl">🚒</span>
+          <span>FIRE</span>
+        </button>
+      </div>
+
+      <!-- CALL 911 DIRECT BUTTON (Pulsing Red Emergency Accent) -->
+      <!--
+        NATIVE DIALER LIMITATION COMMENT:
+        Web browsers cannot silently dial phone numbers in the background without user interaction.
+        Tapping 'CALL 911 DIRECT' saves the GPS location & video recording slice FIRST, 
+        then uses a tel:911 link to launch the phone's native dialer pre-filled with 911 for user confirmation.
+      -->
+      <button onclick="trigger911Call()" class="w-full bg-gradient-to-r from-red-600 via-red-500 to-red-600 text-white font-black py-3.5 px-4 rounded-xl border-2 border-red-400 shadow-2xl pulse-emergency flex items-center justify-center space-x-2 text-sm uppercase tracking-wider active:scale-98 transition">
+        <span class="text-lg">📞</span>
+        <span>CALL 911 DIRECT</span>
+      </button>
+
+      <!-- RECORDINGS DRAWER TRIGGER BUTTON -->
+      <div class="pt-1">
+        <button onclick="toggleRecordingsDrawer()" class="w-full bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 rounded-xl py-2.5 px-3 text-xs font-semibold flex items-center justify-between shadow">
+          <div class="flex items-center space-x-2">
+            <span>📹 Saved Video Clips</span>
+            <span id="recordingsCountBadge" class="bg-red-950 text-red-400 border border-red-800 px-2 py-0.5 rounded-full text-[10px] font-mono">0 saved</span>
+          </div>
+          <span id="drawerArrow">▲ Show Recordings</span>
+        </button>
+      </div>
+
+      <!-- IN-APP RECORDINGS PANEL (IndexedDB Local Storage) -->
+      <div id="recordingsDrawer" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col space-y-2">
+        <div class="flex items-center justify-between pb-1 border-b border-slate-800">
+          <span class="text-xs font-bold text-slate-200">Local Recordings Log</span>
+          <span class="text-[10px] text-slate-500">Stored locally in IndexedDB</span>
+        </div>
+        
+        <div id="recordingsList" class="max-h-48 overflow-y-auto space-y-2 pr-1">
+          <div class="text-xs text-slate-500 py-3 text-center italic">No video recordings saved yet. Recording starts automatically.</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ==================== VIEW 2: MOCK PRECINCT DASHBOARD ==================== -->
+    <div id="viewPrecinct" class="hidden flex flex-col space-y-3">
+      
+      <!-- PRECINCT HEADER -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 shadow-lg">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center space-x-2">
+            <span class="text-lg">🏢</span>
+            <span class="font-bold text-sm text-slate-100">Precinct Command Center</span>
+          </div>
+          <span id="precinctBadge" class="bg-amber-950 text-amber-400 border border-amber-800 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider animate-pulse">
+            DISPATCHER REVIEWING
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-1">
+          DEMO PRECINCT DASHBOARD — Simulates emergency command center dispatch software.
+        </p>
+      </div>
+
+      <!-- LIVE FEED / SNAPSHOT PREVIEW IN PRECINCT -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col space-y-2">
+        <div class="flex items-center justify-between text-xs font-semibold text-slate-300">
+          <span>Incoming Video Feed Stream</span>
+          <span class="text-[10px] text-emerald-400 font-mono">LIVE CONNECTED</span>
+        </div>
+        <div class="h-40 bg-black rounded-lg overflow-hidden relative flex items-center justify-center border border-slate-800">
+          <video id="precinctVideoMirror" class="w-full h-full object-cover" autoplay playsinline muted></video>
+          <div class="absolute top-2 left-2 bg-red-600 text-white text-[9px] font-bold px-2 py-0.5 rounded shadow">
+            FEED #01-A
+          </div>
+        </div>
+      </div>
+
+      <!-- MAP LOCATION CARD -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col space-y-2">
+        <div class="flex items-center justify-between text-xs font-semibold text-slate-300">
+          <span>GPS Location Coordinates</span>
+          <span id="precinctAccuracy" class="text-[10px] text-slate-400">Accuracy: High</span>
+        </div>
+        <div class="bg-slate-950 border border-slate-800/80 rounded-lg p-2.5 font-mono text-xs flex flex-col space-y-1">
+          <div class="flex justify-between">
+            <span class="text-slate-500">Latitude:</span>
+            <span id="precinctLat" class="text-emerald-400 font-bold">--</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Longitude:</span>
+            <span id="precinctLng" class="text-emerald-400 font-bold">--</span>
+          </div>
+          <div class="flex justify-between pt-1 border-t border-slate-800 text-[11px]">
+            <span class="text-slate-500">Requested Service:</span>
+            <span id="precinctService" class="text-blue-400 font-bold">None</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI GENERATED EMERGENCY DISPATCH REPORT -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col space-y-2">
+        <div class="flex items-center justify-between text-xs font-semibold text-slate-300">
+          <span>Gemini AI Dispatch Summary</span>
+          <span class="text-[10px] text-purple-400">gemini-3.6-flash</span>
+        </div>
+        <div id="precinctReportCard" class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 whitespace-pre-wrap leading-relaxed min-h-[100px]">
+          Waiting for emergency alert trigger...
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- ==================== DISPATCH CONFIRMATION MODAL ==================== -->
+  <div id="dispatchModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm p-4 flex flex-col space-y-3 shadow-2xl relative">
+      
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <div class="flex items-center space-x-2">
+          <span class="text-xl">🚨</span>
+          <span id="modalTitle" class="font-bold text-sm text-white">Alert Sent to Dispatch</span>
+        </div>
+        <button onclick="closeDispatchModal()" class="text-slate-400 hover:text-white font-bold p-1">✕</button>
+      </div>
+
+      <p class="text-xs text-slate-300 font-medium">
+        Location and camera recording shared with emergency dispatch system.
+      </p>
+
+      <!-- SIMULATION DISCLAIMER CAPTION -->
+      <div class="bg-amber-950/80 border border-amber-800/80 rounded-lg p-2 text-[11px] text-amber-300 font-medium">
+        ⚠️ <strong>SIMULATED</strong> — No real police, ambulance, or fire department is connected. This demonstrates the intended safety workflow.
+      </div>
+
+      <!-- LOADING SPINNER OR AI REPORT -->
+      <div id="modalLoading" class="flex flex-col items-center justify-center py-6 space-y-2">
+        <div class="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+        <span class="text-xs text-slate-400">Generating AI Emergency Report...</span>
+      </div>
+
+      <!-- REPORT CONTENT CARD -->
+      <div id="modalReportCard" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-mono text-slate-200 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
+      </div>
+
+      <button onclick="closeDispatchModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs transition">
+        Close Confirmation
+      </button>
+
+    </div>
+  </div>
+
+  <!-- ==================== VIDEO PLAYBACK MODAL ==================== -->
+  <div id="videoModal" class="hidden fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm p-3 flex flex-col space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <span id="videoModalTitle" class="font-bold text-xs text-slate-200">Recording Playback</span>
+        <button onclick="closeVideoModal()" class="text-slate-400 hover:text-white font-bold text-sm">✕</button>
+      </div>
+      <video id="modalPlayer" controls class="w-full rounded-lg bg-black max-h-64"></video>
+      <button onclick="closeVideoModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2 rounded-xl text-xs">
+        Close Player
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== EDIT NAME MODAL ==================== -->
+  <div id="editNameModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-xs p-4 flex flex-col space-y-3">
+      <span class="font-bold text-sm text-white">Edit User Profile Name</span>
+      <input id="userNameInput" type="text" placeholder="Enter your name" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500" />
+      <div class="flex space-x-2 pt-1">
+        <button onclick="closeEditNameModal()" class="flex-1 bg-slate-800 text-slate-300 py-2 rounded-lg text-xs font-semibold">Cancel</button>
+        <button onclick="saveName()" class="flex-1 bg-blue-600 text-white py-2 rounded-lg text-xs font-semibold">Save Name</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER NOTICE (ALWAYS VISIBLE AT BOTTOM) -->
+  <footer class="w-full text-center py-2 text-[10px] text-slate-500 border-t border-slate-900 mt-2">
+    This is a demo prototype. Department connections and dispatch are simulated. Only the 911 button initiates a real phone call.
+  </footer>
+
+
+  <!-- ==================================================================== -->
+  <!-- ==================== VANILLA JAVASCRIPT LOGIC ===================== -->
+  <!-- ==================================================================== -->
+  <script>
+    /**
+     * GUARDIAN ALERT — VANILLA JAVASCRIPT LOGIC
+     * 
+     * Key Modules:
+     * 1. App State & IndexedDB persistence for recorded videos
+     * 2. Continuous GPS Geolocation Tracking via watchPosition
+     * 3. Live Camera Stream Management & Front/Back Switching
+     * 4. MediaRecorder Auto-Recording
+     * 5. Native Browser Face Detection overlay (bounding boxes)
+     * 6. Emergency Dispatch handling with server-side Gemini AI reporting
+     * 7. Direct 911 native dialer trigger
+     * 8. Precinct View simulation state
+     */
+
+    // --- GLOBAL APP STATE ---
+    let userName = localStorage.getItem('guardian_user_name') || "User";
+    let currentFacingMode = "environment"; // Default back camera
+    let mediaStream = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recordingsList = [];
+    let gpsWatchId = null;
+    let lastLocation = { lat: null, lng: null, accuracy: null };
+    let db = null; // IndexedDB instance
+    let faceDetector = null;
+    let faceDetectInterval = null;
+    let activeServiceRequested = "None";
+    let latestAiReport = "";
+
+    // --- STEP 1: APP INITIALIZATION ---
+    window.addEventListener('DOMContentLoaded', async () => {
+      document.getElementById('displayName').innerText = userName;
+      document.getElementById('userNameInput').value = userName;
+
+      // 1. Initialize IndexedDB for storing video clips locally
+      await initIndexedDB();
+
+      // 2. Start continuous GPS Geolocation tracking
+      startGpsTracking();
+
+      // 3. Initialize Live Camera Stream
+      await startCameraStream();
+
+      // 4. Initialize Native Face Detection if supported
+      initFaceDetection();
+    });
+
+    // --- VIEW SWITCHING LOGIC (User App vs Precinct Command View) ---
+    function switchView(viewName) {
+      const appView = document.getElementById('viewUserApp');
+      const precinctView = document.getElementById('viewPrecinct');
+      const tabUser = document.getElementById('tabUserApp');
+      const tabPrecinct = document.getElementById('tabPrecinct');
+
+      if (viewName === 'user') {
+        appView.classList.remove('hidden');
+        precinctView.classList.add('hidden');
+        tabUser.className = "flex-1 py-2 text-center rounded-lg bg-red-600 text-white transition-all shadow-md font-semibold";
+        tabPrecinct.className = "flex-1 py-2 text-center rounded-lg text-slate-400 hover:text-white transition-all font-semibold";
+      } else {
+        appView.classList.add('hidden');
+        precinctView.classList.remove('hidden');
+        tabPrecinct.className = "flex-1 py-2 text-center rounded-lg bg-blue-600 text-white transition-all shadow-md font-semibold";
+        tabUser.className = "flex-1 py-2 text-center rounded-lg text-slate-400 hover:text-white transition-all font-semibold";
+        updatePrecinctDashboard();
+      }
+    }
+
+    // --- USER NAME EDITING ---
+    function openEditNameModal() {
+      document.getElementById('editNameModal').classList.remove('hidden');
+    }
+    function closeEditNameModal() {
+      document.getElementById('editNameModal').classList.add('hidden');
+    }
+    function saveName() {
+      const val = document.getElementById('userNameInput').value.trim();
+      if (val) {
+        userName = val;
+        localStorage.setItem('guardian_user_name', userName);
+        document.getElementById('displayName').innerText = userName;
+      }
+      closeEditNameModal();
+    }
+
+    // --- STEP 2: CONTINUOUS GPS LOCATION TRACKING ---
+    function startGpsTracking() {
+      const gpsDot = document.getElementById('gpsDot');
+      const gpsStatus = document.getElementById('gpsStatus');
+      const gpsCoords = document.getElementById('gpsCoords');
+
+      if (!('geolocation' in navigator)) {
+        gpsDot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+        gpsStatus.innerText = "GPS Not Supported";
+        gpsStatus.className = "font-medium text-red-400";
+        return;
+      }
+
+      // Continuous GPS tracking using navigator.geolocation.watchPosition
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (position) => {
+          lastLocation.lat = position.coords.latitude.toFixed(5);
+          lastLocation.lng = position.coords.longitude.toFixed(5);
+          lastLocation.accuracy = Math.round(position.coords.accuracy);
+
+          gpsDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500";
+          gpsStatus.innerText = "Location: Active";
+          gpsStatus.className = "font-medium text-emerald-400";
+          gpsCoords.innerText = `Lat: ${lastLocation.lat} | Lng: ${lastLocation.lng} (±${lastLocation.accuracy}m)`;
+
+          // Also keep Precinct View updated
+          updatePrecinctDashboard();
+        },
+        (error) => {
+          console.warn("[Guardian GPS Error]:", error);
+          gpsDot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+          gpsStatus.innerText = "Location Unavailable";
+          gpsStatus.className = "font-medium text-red-400";
+          gpsCoords.innerText = "Lat: N/A | Lng: N/A";
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 5000
+        }
+      );
+    }
+
+    // --- STEP 3: LIVE CAMERA STREAM & FRONT/BACK SWITCHING ---
+    async function startCameraStream() {
+      const videoElem = document.getElementById('cameraFeed');
+      const precinctVideo = document.getElementById('precinctVideoMirror');
+
+      // Stop any existing tracks before starting a new stream
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+      }
+
+      try {
+        // Request camera with preferred facingMode ('environment' for back, 'user' for front)
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: currentFacingMode } },
+          audio: true // Request audio for recording
+        });
+
+        videoElem.srcObject = mediaStream;
+        if (precinctVideo) precinctVideo.srcObject = mediaStream;
+
+        // Auto-start video recording as soon as camera stream is ready
+        startAutoRecording();
+
+      } catch (err) {
+        console.warn("[Camera Stream Access Error]:", err);
+        // Fallback: Try video only if audio permission fails
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: currentFacingMode } },
+            audio: false
+          });
+          videoElem.srcObject = mediaStream;
+          if (precinctVideo) precinctVideo.srcObject = mediaStream;
+          startAutoRecording();
+        } catch (fallbackErr) {
+          console.error("[Camera Access Denied or Unavailable]:", fallbackErr);
+          document.getElementById('faceStatusNote').innerText = "Camera access denied/unavailable";
+        }
+      }
+    }
+
+    // Switch between front and back camera
+    async function switchCamera() {
+      currentFacingMode = (currentFacingMode === "environment") ? "user" : "environment";
+      await startCameraStream();
+    }
+
+    // --- STEP 4: AUTO-RECORDING & INDEXEDDB LOCAL STORAGE ---
+    function startAutoRecording() {
+      if (!mediaStream) return;
+
+      recordedChunks = [];
+      try {
+        const options = { mimeType: 'video/webm;codecs=vp8,opus' };
+        mediaRecorder = new MediaRecorder(mediaStream, MediaRecorder.isTypeSupported(options.mimeType) ? options : undefined);
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            recordedChunks.push(event.data);
+          }
+        };
+
+        mediaRecorder.onstop = async () => {
+          if (recordedChunks.length > 0) {
+            const blob = new Blob(recordedChunks, { type: 'video/webm' });
+            await saveRecording(blob);
+          }
+        };
+
+        // Start recording and collect slice data every 3 seconds
+        mediaRecorder.start(3000);
+
+      } catch (e) {
+        console.warn("[MediaRecorder Init Error]:", e);
+      }
+    }
+
+    // Save video Blob into IndexedDB
+    async function saveRecording(blob) {
+      const timestamp = new Date().toLocaleString();
+      const recordingItem = {
+        id: Date.now(),
+        timestamp: timestamp,
+        size: (blob.size / (1024 * 1024)).toFixed(2) + " MB",
+        blob: blob
+      };
+
+      if (db) {
+        try {
+          const tx = db.transaction('recordings', 'readwrite');
+          const store = tx.objectStore('recordings');
+          await store.add(recordingItem);
+          await loadRecordingsFromDB();
+        } catch (err) {
+          console.error("[IndexedDB Save Error]:", err);
+          recordingsList.unshift(recordingItem);
+          renderRecordingsList();
+        }
+      } else {
+        recordingsList.unshift(recordingItem);
+        renderRecordingsList();
+      }
+    }
+
+    // Initialize IndexedDB database
+    function initIndexedDB() {
+      return new Promise((resolve) => {
+        const request = indexedDB.open('GuardianAlertDB', 1);
+
+        request.onupgradeneeded = (event) => {
+          const database = event.target.result;
+          if (!database.objectStoreNames.contains('recordings')) {
+            database.createObjectStore('recordings', { keyPath: 'id' });
+          }
+        };
+
+        request.onsuccess = (event) => {
+          db = event.target.result;
+          loadRecordingsFromDB().then(resolve);
+        };
+
+        request.onerror = (event) => {
+          console.warn("[IndexedDB Access Error, falling back to in-memory storage]:", event);
+          resolve();
+        };
+      });
+    }
+
+    // Load saved recordings from IndexedDB
+    async function loadRecordingsFromDB() {
+      if (!db) return;
+      return new Promise((resolve) => {
+        const tx = db.transaction('recordings', 'readonly');
+        const store = tx.objectStore('recordings');
+        const request = store.getAll();
+
+        request.onsuccess = () => {
+          recordingsList = request.result.reverse(); // newest first
+          renderRecordingsList();
+          resolve();
+        };
+        request.onerror = () => resolve();
+      });
+    }
+
+    // Render list of recordings in UI
+    function renderRecordingsList() {
+      const container = document.getElementById('recordingsList');
+      const badge = document.getElementById('recordingsCountBadge');
+
+      badge.innerText = `${recordingsList.length} saved`;
+
+      if (recordingsList.length === 0) {
+        container.innerHTML = `<div class="text-xs text-slate-500 py-3 text-center italic">No video recordings saved yet. Recording starts automatically.</div>`;
+        return;
+      }
+
+      container.innerHTML = recordingsList.map((rec, index) => {
+        return `
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2 flex items-center justify-between text-xs">
+            <div class="flex flex-col">
+              <span class="font-bold text-slate-200">Clip #${recordingsList.length - index}</span>
+              <span class="text-[10px] text-slate-400">${rec.timestamp} (${rec.size})</span>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="playRecording(${rec.id})" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-2.5 py-1 rounded text-[11px]">
+                ▶ Play
+              </button>
+              <button onclick="deleteRecording(${rec.id})" class="text-slate-500 hover:text-red-400 p-1">
+                🗑️
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleRecordingsDrawer() {
+      const drawer = document.getElementById('recordingsDrawer');
+      const arrow = document.getElementById('drawerArrow');
+      if (drawer.classList.contains('hidden')) {
+        drawer.classList.remove('hidden');
+        arrow.innerText = "▼ Hide Recordings";
+      } else {
+        drawer.classList.add('hidden');
+        arrow.innerText = "▲ Show Recordings";
+      }
+    }
+
+    function playRecording(id) {
+      const item = recordingsList.find(r => r.id === id);
+      if (!item) return;
+
+      const url = URL.createObjectURL(item.blob);
+      const player = document.getElementById('modalPlayer');
+      player.src = url;
+
+      document.getElementById('videoModalTitle').innerText = `Recording: ${item.timestamp}`;
+      document.getElementById('videoModal').classList.remove('hidden');
+    }
+
+    function closeVideoModal() {
+      const player = document.getElementById('modalPlayer');
+      player.pause();
+      player.src = "";
+      document.getElementById('videoModal').classList.add('hidden');
+    }
+
+    async function deleteRecording(id) {
+      if (db) {
+        const tx = db.transaction('recordings', 'readwrite');
+        const store = tx.objectStore('recordings');
+        await store.delete(id);
+        await loadRecordingsFromDB();
+      } else {
+        recordingsList = recordingsList.filter(r => r.id !== id);
+        renderRecordingsList();
+      }
+    }
+
+    // --- STEP 5: NATIVE BROWSER FACE DETECTION (Bounding Boxes Only) ---
+    /*
+      BROWSER-ONLY FACE DETECTION COMMENT:
+      Uses the native browser FaceDetector API: new window.FaceDetector({ maxDetectedFaces: 5, fastMode: true }).
+      Draws bounding box rects over detected faces in real-time onto an overlaid <canvas>.
+      NO facial recognition, identity matching, or cloud processing is performed.
+    */
+    function initFaceDetection() {
+      const statusNote = document.getElementById('faceStatusNote');
+
+      if (!('FaceDetector' in window)) {
+        statusNote.innerText = "Face detection not supported in this browser";
+        statusNote.className = "absolute bottom-2.5 left-2.5 bg-slate-950/80 text-amber-400 border border-slate-800 px-2.5 py-1 rounded-md text-[10px] font-mono backdrop-blur-sm";
+        return;
+      }
+
+      try {
+        faceDetector = new window.FaceDetector({ maxDetectedFaces: 5, fastMode: true });
+        statusNote.innerText = "Native Face Detector Active";
+        statusNote.className = "absolute bottom-2.5 left-2.5 bg-slate-950/80 text-emerald-400 border border-slate-800 px-2.5 py-1 rounded-md text-[10px] font-mono backdrop-blur-sm";
+
+        // Start periodic face detection loop every 200ms
+        faceDetectInterval = setInterval(runFaceDetection, 200);
+      } catch (err) {
+        console.warn("[FaceDetector Init Error]:", err);
+        statusNote.innerText = "Face detection unavailable";
+      }
+    }
+
+    async function runFaceDetection() {
+      const video = document.getElementById('cameraFeed');
+      const canvas = document.getElementById('faceCanvas');
+      if (!faceDetector || !video || video.readyState !== 4) return;
+
+      canvas.width = video.clientWidth;
+      canvas.height = video.clientHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      try {
+        const faces = await faceDetector.detect(video);
+
+        if (faces && faces.length > 0) {
+          const scaleX = canvas.width / video.videoWidth;
+          const scaleY = canvas.height / video.videoHeight;
+
+          faces.forEach((face, index) => {
+            const { left, top, width, height } = face.boundingBox;
+            const x = left * scaleX;
+            const y = top * scaleY;
+            const w = width * scaleX;
+            const h = height * scaleY;
+
+            // Draw bounding box
+            ctx.strokeStyle = '#22c55e'; // Emerald green
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(x, y, w, h);
+
+            // Label tag
+            ctx.fillStyle = '#22c55e';
+            ctx.fillRect(x, y - 18 > 0 ? y - 18 : y, 65, 18);
+            ctx.fillStyle = '#000000';
+            ctx.font = 'bold 10px monospace';
+            ctx.fillText(`FACE #${index + 1}`, x + 4, (y - 18 > 0 ? y - 5 : y + 13));
+          });
+        }
+      } catch (e) {
+        // Ignore single frame detection hiccups
+      }
+    }
+
+    // --- STEP 6: EMERGENCY DISPATCH & GEMINI REPORT GENERATION ---
+    async function triggerDispatch(serviceType) {
+      activeServiceRequested = serviceType;
+      const situationText = document.getElementById('situationInput').value.trim();
+
+      // 1. Force-save active video recording slice
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        setTimeout(() => startAutoRecording(), 500);
+      }
+
+      // 2. Open confirmation modal with loading state
+      document.getElementById('modalTitle').innerText = `Alert Sent to ${serviceType}`;
+      document.getElementById('modalLoading').classList.remove('hidden');
+      document.getElementById('modalReportCard').classList.add('hidden');
+      document.getElementById('dispatchModal').classList.remove('hidden');
+
+      // 3. Post to Express Gemini API Endpoint /api/dispatch
+      try {
+        const response = await fetch('/api/dispatch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            service: serviceType,
+            situationText: situationText,
+            latitude: lastLocation.lat || "Unknown",
+            longitude: lastLocation.lng || "Unknown",
+            accuracy: lastLocation.accuracy || "N/A"
+          })
+        });
+
+        const data = await response.json();
+        
+        if (data.success && data.report) {
+          latestAiReport = data.report;
+        } else if (data.fallbackReport) {
+          latestAiReport = data.fallbackReport;
+        } else {
+          latestAiReport = `SITUATION: Emergency Dispatch Triggered (${serviceType})\nPEOPLE: 1 reported\nINJURIES: Unknown\nLOCATION: Lat ${lastLocation.lat}, Lng ${lastLocation.lng}\nPRIORITY: HIGH\nRECOMMENDED RESPONSE: ${serviceType}`;
+        }
+
+      } catch (err) {
+        console.error("[Dispatch API Call Error]:", err);
+        latestAiReport = `SITUATION: Direct Emergency Trigger (${serviceType})\nPEOPLE: Unspecified\nINJURIES: Unknown\nLOCATION: Lat ${lastLocation.lat || 'N/A'}, Lng ${lastLocation.lng || 'N/A'}\nPRIORITY: HIGH\nRECOMMENDED RESPONSE: ${serviceType}`;
+      }
+
+      // Hide loading spinner & show formatted report
+      document.getElementById('modalLoading').classList.add('hidden');
+      const reportBox = document.getElementById('modalReportCard');
+      reportBox.innerText = latestAiReport;
+      reportBox.classList.remove('hidden');
+
+      // Update Precinct Command Center view state
+      updatePrecinctDashboard();
+    }
+
+    function closeDispatchModal() {
+      document.getElementById('dispatchModal').classList.add('hidden');
+    }
+
+    // --- STEP 7: DIRECT 911 CALL TRIGGER ---
+    /*
+      911 BROWSER DIALER LIMITATION COMMENT:
+      Mobile browser security prevents websites from placing silent background calls.
+      Tapping Call 911 Direct first triggers report generation & location capture, 
+      then uses window.location.href = "tel:911" to pre-fill the native dialer.
+    */
+    async function trigger911Call() {
+      // 1. Generate dispatch report and save recording slice first
+      await triggerDispatch('911 Direct');
+
+      // 2. Launch phone's native dialer pre-filled with 911
+      setTimeout(() => {
+        window.location.href = "tel:911";
+      }, 1200);
+    }
+
+    // --- STEP 8: MOCK PRECINCT DASHBOARD UPDATE ---
+    function updatePrecinctDashboard() {
+      document.getElementById('precinctLat').innerText = lastLocation.lat || "Locating...";
+      document.getElementById('precinctLng').innerText = lastLocation.lng || "Locating...";
+      document.getElementById('precinctAccuracy').innerText = lastLocation.accuracy ? `Accuracy: ±${lastLocation.accuracy}m` : "Accuracy: Pending";
+      document.getElementById('precinctService').innerText = activeServiceRequested;
+      
+      const reportBox = document.getElementById('precinctReportCard');
+      reportBox.innerText = latestAiReport || "No alert active. Awaiting emergency trigger...";
+
+      // Simulate status badge transition (Dispatcher Reviewing -> Units En Route)
+      const badge = document.getElementById('precinctBadge');
+      if (activeServiceRequested !== "None") {
+        badge.innerText = "DISPATCHER REVIEWING";
+        badge.className = "bg-amber-950 text-amber-400 border border-amber-800 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider animate-pulse";
+
+        setTimeout(() => {
+          if (activeServiceRequested !== "None") {
+            badge.innerText = "UNITS EN ROUTE";
+            badge.className = "bg-emerald-950 text-emerald-400 border border-emerald-800 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider";
+          }
+        }, 4000);
+      }
+    }
+  </script>
+</body>
+</html>
